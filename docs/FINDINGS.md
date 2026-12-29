@@ -257,9 +257,19 @@ specs with time limits one at a time.
 `@lune/roblox` carries a snapshot of Roblox's classes and enums. Roblox renamed `KeyCode.Unknown` to
 `None` and keeps the old name working, but Lune 0.11.2 knows only `None` and 0.10.4 only `Unknown`.
 Code that lists enum items sees the new name in Roblox, so identify an item by its value, not by
-`Name`. Updating Lune showed Premere accepting `None` as a key.
+`Name`. Premere went by the name, so it accepted `None` as a key.
 
 **Recorded** from the update to Lune 0.11.2.
+
+### Read a weak table in another function
+
+Waiting for a collection with `if weak[1] == nil` in the allocating loop can wait forever: the
+value just read stays in a register, where the collector finds it. That loop ended after about 200
+passes in Lune 0.10.4 and not within 1.5 million in 0.11.2. Read it in a function that is not
+inlined, or use `Gate.collected`, which calls `next`. If a leak appears only in a spec, check the
+spec's own frame first.
+
+**Recorded** from Celer's specs, on the update to Lune 0.11.2.
 
 ### Prove that a new spec can fail
 
