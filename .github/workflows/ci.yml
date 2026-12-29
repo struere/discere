@@ -1,0 +1,47 @@
+name: Verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  # Keep the versions in step with rokit.toml and each checksum with its release archive.
+  LUAU_VERSION: "0.751.0"
+  LUAU_SHA256: "5078ded062b0fbc9a9250974b4bcaa6cd10886c24ca4cefa75ef6ab6bd4af1e9"
+  LUNE_VERSION: "0.11.2"
+  LUNE_SHA256: "319d7ffaca3a0c18ce3bea918f05a9c4d92baec66b9dde4b497d528bdead6b7e"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pinned toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          mkdir -p "$HOME/.local/bin"
+
+          # Luau tags its releases without the patch number.
+          curl -fsSL -o "$tmp/luau.zip" "https://github.com/luau-lang/luau/releases/download/${LUAU_VERSION%.0}/luau-ubuntu.zip"
+          echo "${LUAU_SHA256}  $tmp/luau.zip" | sha256sum -c -
+          unzip -o "$tmp/luau.zip" luau -d "$HOME/.local/bin" && chmod +x "$HOME/.local/bin/luau"
+
+          curl -fsSL -o "$tmp/lune.zip" "https://github.com/lune-org/lune/releases/download/v${LUNE_VERSION}/lune-${LUNE_VERSION}-linux-x86_64.zip"
+          echo "${LUNE_SHA256}  $tmp/lune.zip" | sha256sum -c -
+          unzip -o "$tmp/lune.zip" -d "$HOME/.local/bin" && chmod +x "$HOME/.local/bin/lune"
+
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Run the checks
+        run: lune run tools/verify.luau
