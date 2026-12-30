@@ -65,6 +65,19 @@ end
 local function appendCounter(): number
 	local total = 0
 	for _ = 1, 20 do
+		local list, count = {}, 0
+		for i = 1, 100 do
+			count += 1
+			list[count] = i
+		end
+		total += #list
+	end
+	return total
+end
+
+local function appendIndex(): number
+	local total = 0
+	for _ = 1, 20 do
 		local list = {}
 		for i = 1, 100 do
 			list[i] = i
@@ -121,7 +134,11 @@ end
 local function joinConcat(): number
 	local total = 0
 	for _ = 1, 100 do
-		total += #table.concat(words)
+		local pieces = table.create(16)
+		for i = 1, 16 do
+			pieces[i] = words[i]
+		end
+		total += #table.concat(pieces)
 	end
 	return total
 end
@@ -131,7 +148,7 @@ return {
 	{ name = "one constructor instead of filling {}", before = fillEmpty, after = construct },
 	{ name = "table.insert instead of list[#list + 1]", before = appendLength, after = appendInsert },
 	{ name = "own counter instead of table.insert", before = appendInsert, after = appendCounter },
-	{ name = "table.create instead of growing a list", before = appendCounter, after = appendSized },
+	{ name = "table.create instead of growing a list", before = appendIndex, after = appendSized },
 	{
 		name = "{} instead of table.create for a dictionary",
 		before = function(): number

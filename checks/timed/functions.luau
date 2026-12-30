@@ -67,12 +67,12 @@ local function captureFinished(value: number): () -> number
 	end
 end
 
-local function countOpen(...: any): number
-	return select("#", ...)
+local function lastOpen(...: any): number
+	return select(3, ...)
 end
 
-local function countSingle(...: any): number
-	return (select("#", ...))
+local function lastSingle(...: any): number
+	return (select(3, ...))
 end
 
 local function sumPacked(...: number): number
@@ -117,14 +117,14 @@ return {
 		before = function(): number
 			local total = 0
 			for i = 1, COUNT do
-				total += countOpen(i, 2, 3)
+				total += lastOpen(i, 2, 3)
 			end
 			return total
 		end,
 		after = function(): number
 			local total = 0
 			for i = 1, COUNT do
-				total += countSingle(i, 2, 3)
+				total += lastSingle(i, 2, 3)
 			end
 			return total
 		end,

@@ -57,8 +57,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File shared/benchmarks/pinned.ps1
 lune run tools/slots.luau ../fluere ../nuntiare
 ```
 
-It lists each method whose name shares a hash slot with two or more fields, which makes calling it
-slower. Rename a private field and run it again.
+It lists the methods that are slower to call because of [the hash slot of their
+name](docs/FINDINGS.md#keep-method-names-out-of-a-crowded-hash-slot), and the objects it could not read.
+Rename a private field and run it again.
 
 ## Use the shared files
 
