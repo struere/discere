@@ -1,6 +1,8 @@
 --!strict
 -- Behaviour the findings rely on, each with a yes or no answer. Runs on any engine:
 -- `load(source)` compiles a chunk and returns it.
+local Layout = require("./layout")
+
 type Load = (source: string) -> () -> any
 export type Fact = { name: string, run: (load: Load) -> () }
 
@@ -117,6 +119,38 @@ local facts: { Fact } = {
 		run = function()
 			local nan = 0 / 0
 			assert(not (nan < 1) and not (nan >= 1))
+		end,
+	},
+	{
+		name = "a constructor's keys land in the slots that layout.luau predicts",
+		run = function(load)
+			local random = 1
+			local function nextInteger(count: number): number
+				random = random * 48271 % 0x7FFFFFFF
+				return random % count + 1
+			end
+			for _ = 1, 300 do
+				local keys, used = {}, {}
+				for _ = 1, nextInteger(20) do
+					local key = "_" .. string.rep(string.char(96 + nextInteger(26)), nextInteger(3)) .. nextInteger(9)
+					if not used[key] then
+						used[key] = true
+						table.insert(keys, key)
+					end
+				end
+				-- A table without an array part is walked in slot order.
+				local walked = {}
+				for key in load(`return \{ {table.concat(keys, " = 1, ")} = 1 }`)() do
+					table.insert(walked, key)
+				end
+				local expected = {}
+				for _, key in Layout.slots(keys) do
+					if key then
+						table.insert(expected, key)
+					end
+				end
+				assert(table.concat(walked, " ") == table.concat(expected, " "), table.concat(keys, " "))
+			end
 		end,
 	},
 }

@@ -45,23 +45,35 @@ local function checkDocuments()
 	end
 	print(`ok   links in {#documents} documents`)
 
-	-- A changed case or engine makes the table stale.
-	local measured = fs.readFile("docs/MEASUREMENTS.md")
-	local count = 0
+	-- A changed engine makes a table stale. Each case has to be timed on one machine at least;
+	-- one missing from the other table is reported, since nobody has both at hand.
+	local tables = { "docs/MEASUREMENTS.md", "docs/MEASUREMENTS-ARM64.md" }
+	local measured = {}
+	for index, path in tables do
+		measured[index] = fs.readFile(path)
+		for _, version in { `Luau {Toolchain.pinned("luau")},`, `Lune {string.match(_VERSION, "^%S+ (.+)$")},` } do
+			assert(string.find(measured[index], version, 1, true), `{path} was not measured on {version} measure again`)
+		end
+	end
+	local count, missing = 0, table.create(#tables, 0)
 	for _, file in Release.files("checks/timed") do
 		for name in string.gmatch(fs.readFile(`checks/timed/{file}`), 'name = "([^"]+)"') do
-			assert(string.find(measured, `| {name} |`, 1, true), `docs/MEASUREMENTS.md lacks "{name}"; measure again`)
+			local found = false
+			for index in tables do
+				if string.find(measured[index], `| {name} |`, 1, true) then
+					found = true
+				else
+					missing[index] += 1
+				end
+			end
+			assert(found, `no table has "{name}"; measure again`)
 			count += 1
 		end
 	end
 	assert(count > 0, "no timed cases found")
-	for _, version in { `Luau {Toolchain.pinned("luau")},`, `Lune {string.match(_VERSION, "^%S+ (.+)$")},` } do
-		assert(
-			string.find(measured, version, 1, true),
-			`docs/MEASUREMENTS.md was not measured on {version} measure again`
-		)
+	for index, path in tables do
+		print(`ok   {path} covers {count - missing[index]} of {count} cases on the pinned versions`)
 	end
-	print(`ok   docs/MEASUREMENTS.md covers {count} cases on the pinned versions`)
 end
 
 local function main()

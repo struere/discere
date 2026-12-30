@@ -11,14 +11,17 @@ Part of [Struere](https://github.com/struere).
 |---|---|
 | [docs/FINDINGS.md](docs/FINDINGS.md) | The rules, each with its evidence and how far it was tested |
 | [docs/REJECTED.md](docs/REJECTED.md) | Ideas that lost, so nobody repeats them unchanged |
-| [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md) | Generated timings in standalone Luau and in Lune, interpreted and native |
+| [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md) | Generated timings in standalone Luau and in Lune, interpreted and native, on x64 |
+| [docs/MEASUREMENTS-ARM64.md](docs/MEASUREMENTS-ARM64.md) | The same on an Apple M1 |
 | [checks](checks) | The scripts behind them |
+| [tools/slots.luau](tools/slots.luau) | Lists methods that are slow to call because of how fields are named |
 | [shared](shared) | Test files the libraries copy |
 
-Three to read first:
+Four to read first:
 
 - [Check which Luau your Lune embeds](docs/FINDINGS.md#check-which-luau-your-lune-embeds)
 - [Giving a chunk an environment turns native code off](docs/FINDINGS.md#giving-a-chunk-an-environment-turns-native-code-off)
+- [Keep method names out of a crowded hash slot](docs/FINDINGS.md#keep-method-names-out-of-a-crowded-hash-slot)
 - [Do not raise at level 3 from a local helper](docs/FINDINGS.md#do-not-raise-at-level-3-from-a-local-helper)
 
 None of the timings come from Roblox itself. Results that belong to one library stay in that
@@ -31,16 +34,31 @@ Needs [Rokit](https://github.com/rojo-rbx/rokit). From the repository root:
 ```sh
 rokit install
 lune run tools/verify.luau     # everything with a yes or no answer, as in CI
-lune run tools/measure.luau    # the timings, about half a minute
+lune run tools/measure.luau    # the timings, about a minute
 ```
 
 After updating Luau or Lune in `rokit.toml`, run both. A check that fails means a finding no
-longer holds: correct the entry. To rewrite the measurements, name the processor. On Windows, for a
-CPU with efficiency cores:
+longer holds: correct the entry. To rewrite the measurements, name the processor. ARM64 machines write
+their own file:
+
+```sh
+lune run tools/measure.luau "Apple M1, ARM64"
+```
+
+On Windows, for a CPU with efficiency cores:
 
 ```sh
 powershell -NoProfile -ExecutionPolicy Bypass -File shared/benchmarks/pinned.ps1 lune run tools/measure.luau "Core i7-12700F, x64"
 ```
+
+## Check a library's field names
+
+```sh
+lune run tools/slots.luau ../fluere ../nuntiare
+```
+
+It lists each method whose name shares a hash slot with two or more fields, which makes calling it
+slower. Rename a private field and run it again.
 
 ## Use the shared files
 

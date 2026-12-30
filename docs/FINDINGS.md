@@ -5,22 +5,30 @@ Luau for Roblox. Each entry gives a rule, the evidence, and where it stands:
 
 - **Checked**: a script in [checks](../checks) reproduces it on standalone Luau 0.751 and
   on Lune 0.11.2, which embeds 0.748.
-- **Timed**: [MEASUREMENTS.md](MEASUREMENTS.md) has the current figures.
+- **Timed**: the current figures are in [MEASUREMENTS.md](MEASUREMENTS.md) for x64 and
+  [MEASUREMENTS-ARM64.md](MEASUREMENTS-ARM64.md) for an Apple M1. **Timed on ARM64** means the case
+  has not been run on x64 yet.
+- **Source**: read in the source of Luau 0.751, in the file named.
 - **Recorded**: measured once, in the library named. Measure again before relying on it.
 
 None of the timings come from Roblox. Its clients interpret Luau and only servers run native
 code, so read both columns. What was tried and did not help is in [REJECTED.md](REJECTED.md).
+
+A figure such as "1.5 times" is how many times as fast the change made the code. The timed cases do
+little besides the change, so expect much less in a real library: the entries give both where
+both are known.
 
 ## Engines and measuring
 
 ### Check which Luau your Lune embeds
 
 `print(_VERSION)` shows it after the `+`. Lune 0.10.4 embeds Luau 0.694, and an old compiler can
-reverse a result: there,
-[wrapping every addition](#in-native-code-wrap-every-addition-of-straight-line-integer-code) gained
-nothing and made Munire's SHA-256 0.8 times as fast, where 0.748 and 0.751 make both 2.6 times as fast.
-Lune 0.11.2 embeds 0.748 and agrees with standalone 0.751 on the direction of every timed case.
-Sizes can still differ, mostly interpreted. Repeat native measurements taken in Lune 0.10.4.
+reverse a result: there, [wrapping every
+addition](#in-native-code-wrap-every-addition-of-straight-line-integer-code) gained nothing and made
+Munire's SHA-256 0.8 times as fast, where 0.748 and 0.751 make both 2.6 times as fast. On x64, Lune
+0.11.2, which embeds 0.748, agrees with standalone 0.751 on the direction of every timed case. On
+ARM64 one case disagrees: [`string.char`](#pick-byte-tricks-by-mode), native. Sizes can still
+differ, mostly interpreted. Repeat native measurements taken in Lune 0.10.4.
 
 **Timed** on 0.11.2. The figures for 0.10.4 are recorded here only.
 
@@ -36,12 +44,36 @@ of a wrapping function instead, as [Loader.luau](../shared/tests/Harness/Loader.
 
 ### A function that is too large runs interpreted, without a warning
 
-In a module marked `--!native`, a straight-line loop body of 1,600 simple statements compiled
-and one of 2,000 did not, on Luau 0.694, 0.740 and 0.748 (x64). Results stay correct and the
-speed drops by 7 to 17 times. All 80 rounds of SHA-512 in one function hit this. Time each large
-hot function both ways in the release gate, and require a ratio well under the measured one.
+In a module marked `--!native`, a straight-line loop body of 1,600 simple statements compiled and
+one of 2,000 did not, on Luau 0.694, 0.740 and 0.748 (x64). Results stay correct and the speed drops
+by 7 to 17 times on x64, and 3.6 times on an Apple M1. All 80 rounds of SHA-512 in one function hit
+this. Time each large hot function both ways in the release gate, and require a ratio well under the
+measured one.
 
 **Checked** by [oversized.luau](../checks/oversized.luau).
+
+### The standalone Luau turns on unfinished features
+
+The `luau` program enables every flag whose name starts with `Luau`, including features that are
+still being worked on. Roblox and Lune choose their own. `luau --fflags=false` turns them off. Of the
+first 16 timed cases only one moved, `bit32.rshift` against `step *= 0.5`, from 1.43 to 1.60
+native, but compare both before trusting a result that only the standalone program shows.
+
+**Source**: `CLI/src/Flags.cpp`. The comparison is recorded here only.
+
+### Measure on more than one kind of processor
+
+x64 and ARM64 disagree on whether some changes help at all:
+
+| Change, native | Core i7-12700F, x64 | Apple M1, ARM64 |
+|---|---:|---:|
+| Generic loop that calls a function | 0.86 | tie |
+| `string.char` and `writestring`, standalone Luau | 0.82 | 1.31 |
+
+Phones and tablets are ARM64, and clients there interpret. Take a change that wins on one and ties
+on the other, and leave one that loses on either.
+
+**Timed**.
 
 ### Compare in pairs, in several processes
 
@@ -55,18 +87,185 @@ hot function both ways in the release gate, and require a ratio well under the m
 - Confirm a small win in the whole library. One string per small item won alone and lost in
   Celer's real frame, because of garbage collection.
 - Label results with the version that ran, not the version being released.
+- Read the bytecode of a new timed case with `luau-compile --text`. The compiler works out constant
+  expressions, vectors included, so one side of a pair can end up doing nothing.
 
 **Recorded** in [Celer](https://github.com/struere/celer/blob/main/docs/DESIGN.md).
 
 ### Lune's scheduler is not Roblox's
 
 Lune replaces `coroutine.resume`. Resuming an idle coroutine takes about 0.33 µs in Lune 0.11.2 and
-0.04 µs in standalone Luau, and Celer's whole hand-off took 0.9 µs against 0.14 µs. Code that starts many threads looks slower in Lune
-than it is.
+0.04 µs in standalone Luau, and Celer's whole hand-off took 0.9 µs against 0.14 µs. Code that starts
+many threads looks slower in Lune than it is.
 
 **Recorded** in [Celer](https://github.com/struere/celer/blob/main/docs/DESIGN.md).
 
-## Performance
+## Performance: objects and tables
+
+### Keep method names out of a crowded hash slot
+
+`object:Method()` first looks for `Method` among the object's own fields. Luau skips most of that
+when the place where the name would be, its hash slot, holds no field or a single one. When two or
+more fields compete for that slot, every call takes the slow path. The value of the fields does not
+matter, only their names and how many there are, so renaming a private field fixes it.
+
+The timed case is 1.5 to 2.2 times as fast native and 1.1 times interpreted. In the libraries
+(Apple M1, Lune 0.11.2):
+
+| Call | Native | Interpreted | Renamed |
+|---|---:|---:|---|
+| Purgare `IsCleaning` | 2.05 | 1.14 | `_len`, `_keys`, `_parentSlot` |
+| Fluere `Set`, same value | 1.84 | 1.10 | `_subsLen`, `_equals` |
+| Fluere `Set`, unobserved | 1.43 | 1.04 | the same |
+| Volvere `GetCellRect` | 1.38 | 1.03 | `_gapX` |
+| Purgare `Add` and `Detach` | 1.20 | 1.02 | as above |
+| Nuntiare connect and disconnect | 1.10–1.16 | 1.01–1.02 | `_prev`, `_next` |
+
+String hashes are the same in every run, so this can be worked out from the source.
+[slots.luau](../tools/slots.luau) lists the methods affected:
+
+```sh
+lune run tools/slots.luau ../fluere ../nuntiare
+```
+
+Run it again after adding, removing or renaming a field. The first new names for Purgare cleared five
+methods and slowed four others, `Count` and `Clone` among them.
+
+**Checked** (where fields land) by [facts.luau](../checks/facts.luau), and **timed on ARM64**.
+**Source**: `LOP_NAMECALL` in `VM/src/lvmexecute.cpp`.
+
+### Give a field the same slot in every table read by one line
+
+Each place in the code that reads `object.field` remembers one slot. If that line sees two kinds of
+object and the field sits in a different slot in each, it misses every time. Two kinds are fine when
+the slots match: list the shared fields first, in the same order, and check with `Layout.slots` in
+[layout.luau](../checks/layout.luau). Matching slots were 2.0 to 4.5 times as fast native and 1.2 to
+1.3 interpreted.
+
+It has to be the hot line of a program to show. In Fluere, reordering constructors
+gained 5% native on one workload and tied on the rest, so it was left alone.
+
+**Timed on ARM64**.
+
+### Store `false`, not `nil`, in a field of an object with a class
+
+Reading a field that is `nil` goes on to look in the metatable's `__index`, on every read. `false`
+stops at the object: 3.6 to 6.3 times as fast native, and up to 1.7 interpreted.
+
+**Timed on ARM64**, and recorded in
+[Nuntiare](https://github.com/struere/nuntiare/blob/main/docs/DESIGN.md).
+
+### Copy inherited methods into the class
+
+Each further `__index` is another lookup. Assigning `Child.Method = Parent.Method` once at load made
+the call 1.8 to 2.7 times as fast native and 1.3 to 1.4 interpreted.
+
+**Timed on ARM64**.
+
+### Build a table in one constructor, with every key
+
+Assigning a key that the constructor lacks makes the table grow. Reserve it with `false`: about
+twice as fast. A literal with constant keys is also faster than `table.clone` and assignment.
+Keep hot objects at eight keys or fewer, since the ninth doubles the hash part. Nuntiare's
+signal gained more by going from eight keys to seven, but the timed case shows at most 5%.
+
+If the keys cannot all go in the constructor, start from `{}` rather than from some of them. The
+compiler counts the assignments that follow an empty constructor and reserves room for them, but
+does not for one that already has a key: 1.3 to 1.5 times as fast.
+
+**Timed** (the last paragraph on ARM64), and recorded in
+[Nuntiare](https://github.com/struere/nuntiare/blob/main/docs/DESIGN.md). **Source**:
+`Compiler/src/TableShape.cpp`.
+
+### Clone a prefilled table when the keys are known only at run time
+
+A schema or a config decides the keys once, then the same shape is built many times. Build one
+frozen table with every key, `table.clone` it, and assign: 2.2 to 2.8 times as fast native and 1.8
+to 2.0 interpreted, against filling `{}` in a loop. Condere's structs became 1.28 times as fast
+native with 8 fields and 1.57 with 20, and 1.07 and 1.19 interpreted.
+
+Two things to get right:
+
+- A key that ends up absent must be set to `nil`, or the placeholder leaks into the result.
+- Put only the keys that are always there in the template. Clearing optional ones costs more than
+  the clone saves.
+
+**Timed on ARM64**, and recorded in
+[Condere](https://github.com/struere/condere/blob/main/docs/DESIGN.md).
+
+### Use `table.create` for lists, and `{}` for dictionaries
+
+`table.create(n)` reserves the array part only. It makes a list 1.4 to 1.7 times as fast to fill,
+and does nothing for string or object keys, where it wastes memory and is 6% to 13% slower than
+`{}`.
+
+**Timed on ARM64**.
+
+### Append with `table.insert`
+
+`table.insert(list, value)` is 1.1 to 1.5 times as fast as `list[#list + 1] = value`, which has to
+find the length first. Where the code already keeps a count, `count += 1; list[count] = value` is
+faster again, by 1.2 to 1.4 times. Do not add a count for this alone.
+
+**Timed on ARM64**.
+
+### Join strings with `table.concat`
+
+`text ..= piece` in a loop copies everything so far on each pass. Collecting the pieces and joining
+them once was 4 to 5 times as fast, and the gap grows with the length.
+
+**Timed on ARM64**.
+
+## Performance: functions
+
+### Know what gets inlined
+
+At `-O2` Luau inlines a call only when it knows the function: a `local function` of the same file
+that is never reassigned. It does not inline methods called with `:`, fields of a module table,
+functions with `...`, recursive functions, or large ones. The same small body was 3.1 to 4.6 times
+as fast as a local function than as a field of a module. So keep small hot helpers local to the file
+that uses them.
+
+**Timed on ARM64**. **Source**: `Compiler/src/Compiler.cpp`.
+
+### Pass arguments to `pcall` instead of making a closure
+
+`pcall(f, x)` creates nothing, where `pcall(function() return f(x) end)` creates a function on every
+call. It is 1.5 times as fast. To read a field that might raise, write one local function that returns
+`object[name]` and call `pcall(read, object, name)`. Fluere's scopes full of connections became 1.2
+times as fast in both modes.
+
+**Timed on ARM64**, and recorded in
+[Fluere](https://github.com/struere/fluere/blob/main/docs/DESIGN.md).
+
+### Let closures capture variables that never change
+
+A captured local that is assigned anywhere after its declaration needs an extra object to share it,
+and every read goes through that. Copy it to a new local once it is final, and capture the copy: 1.5
+to 2.0 times as fast. A closure that captures nothing, or only top-level locals that never change,
+is made once and reused.
+
+**Timed on ARM64**. **Source**: `Compiler/src/Compiler.cpp`.
+
+### Put parentheses around a single result of `select`
+
+`return select(i, ...)` returns everything from `i` on. `return (select(i, ...))` returns one value,
+and Luau has a fast path for it: 1.5 to 2.6 times as fast. `local value = select(i, ...)` takes that
+path too, so walking four arguments with it is 1.3 to 3.3 times as fast as packing them in a
+table. Interpreted the two are level from about 16 arguments on. Native, `select` was still ahead
+at 250.
+
+**Timed on ARM64**.
+
+### Annotate `vector` parameters, and nothing else for speed
+
+Native code trusts a `vector` annotation enough to compile the arithmetic directly: 2.2 to 3.6 times
+as fast. `number` annotations were ties, since Luau already guesses numbers, and Movere's gained
+nothing in the library either. Neither changed interpreted speed.
+
+**Timed on ARM64**.
+
+## Performance: numbers, loops and bytes
 
 ### In native code, wrap every addition of straight-line integer code
 
@@ -103,37 +302,42 @@ In Nuntiare's worker, which does more per call, the difference was about 10% nat
 
 **Timed**, and recorded in [Nuntiare](https://github.com/struere/nuntiare/blob/main/docs/DESIGN.md).
 
-### Build a table in one constructor, with every key
-
-Assigning a key that the constructor lacks makes the table grow. Reserve it with `false`: about
-twice as fast. A literal with constant keys is also faster than `table.clone` and assignment.
-Keep hot objects at eight keys or fewer, since the ninth doubles the hash part. Nuntiare's
-signal gained more by going from eight keys to seven, but the timed case shows only 5%.
-
-**Timed**, and recorded in [Nuntiare](https://github.com/struere/nuntiare/blob/main/docs/DESIGN.md).
-
 ### Choose the loop form by its body
 
-`for i, value in list` is faster with a cheap body in both modes. When the body calls a
-function, a numeric loop is faster native and about level interpreted.
+`for i, value in list` is faster with a cheap body in both modes. When the body calls a function, a
+numeric loop is faster native on x64 and level on ARM64. Interpreted the two are level on x64, and
+the generic loop is 1.15 times as fast on ARM64.
 
 **Timed**, and recorded in [Servare](https://github.com/struere/servare/blob/main/docs/DESIGN.md).
 
 ### Copy a table to a local before a loop that indexes it
 
 It saves reading the upvalue on every pass. It matters only in tight loops: AES gained 10%,
-while Movere and Fluere measured ties.
+while Movere and Fluere measured ties. On ARM64 the timed case is a tie too, except interpreted in
+Lune, at 1.58 times.
 
 **Timed**, and recorded in [Munire](https://github.com/struere/munire/blob/main/docs/DESIGN.md).
 
 ### Pick byte tricks by mode
 
 `string.char(table.unpack(...))` with one `buffer.writestring` is 3 times as fast as a `writeu8`
-loop interpreted, and slower native. Unpack at most 4,096 values at a time. A `buffer` lookup
-table is as fast as an array interpreted and faster native.
+loop interpreted, and slower native, except in standalone Luau on ARM64. Unpack at most 4,096 values
+at a time. A `buffer` lookup table is faster than an array native. Interpreted it is as fast, except
+in standalone Luau on ARM64, where it is 0.57 times.
 
 **Timed**, and recorded in [Celer](https://github.com/struere/celer/blob/main/docs/DESIGN.md)
 and [Tingere](https://github.com/struere/tingere/blob/main/docs/DESIGN.md).
+
+### Prefer operators and builtins that have a fast path
+
+- `x ^ 2` is 1.9 to 2.2 times as fast as `math.pow(x, 2)`, and 1.4 interpreted in Lune.
+- `vector.dot(a, b)` is 1.6 to 1.9 times as fast interpreted as adding three products, and a tie native.
+- `math.clamp` is up to 1.2 times as fast as `math.min` and `math.max` together.
+- `i % 8` is 1.1 to 1.2 times as fast as `bit32.band(i, 7)` interpreted, and a tie native.
+- `math.max(a, b)` is 1.1 to 1.8 times as fast as an `if` interpreted, and up to 4% slower native.
+- `x // 1` and `math.floor(x)` are the same. Write the clearer one.
+
+**Timed on ARM64**.
 
 ### Watch registers before operations in native code
 

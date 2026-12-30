@@ -6,7 +6,8 @@ local fs = require("@lune/fs")
 local luau = require("@lune/luau")
 local process = require("@lune/process")
 
--- 400 steps still compile and 500 do not (Luau 0.694, 0.740 and 0.748, x64).
+-- 400 steps still compile and 500 do not (Luau 0.694, 0.740 and 0.748 on x64, 0.751 on both
+-- x64 and ARM64). The ratio is only 3.6 on an Apple M1, whose interpreter is fast.
 local SMALL, LARGE = 300, 1000
 local DIR = `build/oversized-{math.random(0, 0x7fffffff)}`
 
@@ -37,7 +38,7 @@ end
 ]]
 
 local function check(engine: string, ratio: number)
-	assert(ratio > 4, string.format("%s: the large function is only %.1fx slower", engine, ratio))
+	assert(ratio > 2, string.format("%s: the large function is only %.1fx slower", engine, ratio))
 	print(string.format("ok   %s: a function that is too large runs %.1fx slower", engine, ratio))
 end
 

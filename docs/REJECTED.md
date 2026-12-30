@@ -2,7 +2,8 @@
 
 Ideas that looked promising and lost, so they need not be tried again unchanged. Most were
 measured in Lune 0.10.4, whose [older Luau can reverse a native result](FINDINGS.md#check-which-luau-your-lune-embeds).
-Munire's used standalone Luau 0.748. Those marked ✓ lost again, or tied, on Luau 0.751.
+Munire's used standalone Luau 0.748. Those marked ✓ lost again, or tied, on Luau 0.751. Those marked
+M1 were measured in Lune 0.11.2 on an Apple M1.
 
 Each library's own document has the rest and the exact figures.
 
@@ -25,3 +26,9 @@ Each library's own document has the rest and the exact figures.
 | Unrolled SHA-256 copies for HKDF | More spills, 124 KiB more heap, slower than the shared one | [Munire](https://github.com/struere/munire/blob/main/benchmarks/PASS12.md) |
 | Hash two BLAKE3 chunks in lockstep | Slower native: x64 has too few registers | [Munire](https://github.com/struere/munire/blob/main/benchmarks/PASS12.md) |
 | A fast path for exactly the benchmark's input size | Special-cases the benchmark | [Munire](https://github.com/struere/munire/blob/main/benchmarks/PASS11.md) |
+| M1: Reorder constructors so that states and computeds share field slots | 5% faster native on one workload, 2% on another, ties on the rest | Recorded here only |
+| M1: `number` annotations on locals read from fields | At most 2% faster native in the library, otherwise ties | Recorded here only |
+| M1: `Delay` through the pooled runner that `Defer` uses | Saves a closure, yet 5% slower native and a tie interpreted | [Purgare](https://github.com/struere/purgare/blob/main/CHANGELOG.md) |
+| M1: Pack the arguments of `Array.zip` once | 0.87–0.92 times on two short arrays | [Servare](https://github.com/struere/servare/blob/main/docs/DESIGN.md) |
+| M1: Put optional fields in a struct's prefilled template | Clearing the absent ones costs more than the clone saves | [Condere](https://github.com/struere/condere/blob/main/docs/DESIGN.md) |
+| M1: Read all fields into locals before writing them to a `buffer` | Tie native, up to 4% slower interpreted | Recorded here only |

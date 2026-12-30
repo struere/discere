@@ -2,7 +2,8 @@
 -- Times every case in checks/timed on the standalone Luau and on Lune's, interpreted and as
 -- native code, from the repository root (about a minute):
 --   lune run tools/measure.luau                        prints the table
---   lune run tools/measure.luau "Core i7-12700F, x64"  also writes docs/MEASUREMENTS.md
+--   lune run tools/measure.luau "Core i7-12700F, x64"  also writes docs/MEASUREMENTS.md,
+--                                                      or MEASUREMENTS-ARM64.md on ARM64
 -- On a CPU with efficiency cores, run it through shared/benchmarks/pinned.ps1.
 
 local fs = require("@lune/fs")
@@ -70,9 +71,10 @@ print(report)
 
 local machine = process.args[1]
 if machine then
+	local arm = process.arch == "aarch64"
 	fs.writeFile(
-		"docs/MEASUREMENTS.md",
-		`# Measurements\n\nWritten by \`lune run tools/measure.luau\` on {machine}. Do not edit it by hand.\n\n`
+		if arm then "docs/MEASUREMENTS-ARM64.md" else "docs/MEASUREMENTS.md",
+		`# Measurements{if arm then " on ARM64" else ""}\n\nWritten by \`lune run tools/measure.luau\` on {machine}. Do not edit it by hand.\n\n`
 			.. "How many times as fast the change makes the code: above 1 it helps, below 1 it hurts.\n"
 			.. `Each figure is the median of {PROCESSES} processes, each the median of 41 alternating rounds.\n`
 			.. `A result within {TIE * 100}% of 1, or with processes on both sides of it, is a tie. The cases are in\n`

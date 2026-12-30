@@ -17,7 +17,7 @@ if process.args[1] == "times" then
 		return load(fs.readFile(`checks/timed/{name}.luau`), name, native)()
 	end
 	local Timer = module("timer")
-	for _, name in { "additions", "indexing", "loops", "calls", "tables", "bytes" } do
+	for _, name in { "additions", "indexing", "loops", "calls", "tables", "bytes", "objects", "growth", "functions", "numbers" } do
 		for _, case in module(name) do
 			local result = Timer.run(case)
 			print(`{result.name}\t{result.before * 1e6}\t{result.after * 1e6}`)
