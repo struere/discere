@@ -11,6 +11,7 @@ if ... == "times" then
 			require("./timed/calls"),
 			require("./timed/tables"),
 			require("./timed/bytes"),
+			require("./timed/offsets"),
 			require("./timed/objects"),
 			require("./timed/growth"),
 			require("./timed/functions"),
