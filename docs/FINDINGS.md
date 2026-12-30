@@ -407,6 +407,14 @@ NaN gets past `if value < 1 then error()`. Write `if not (value >= 1) then error
 
 **Checked** by [facts.luau](../checks/facts.luau).
 
+### Turning NaN into an integer depends on the processor
+
+`string.char(0 / 0)` raises on x64 and gives byte 0 on ARM64, so a check that relies on the error works
+on one of them only. Test `value ~= value` before the conversion. Celer's byte arrays refused `NaN`
+beside a numeric string on x64 and sent it as 0 on an Apple M1.
+
+**Recorded** in [Celer](https://github.com/struere/celer/blob/main/CHANGELOG.md).
+
 ### A pattern can be malformed and still run
 
 Luau reports a bad string pattern only when matching reaches the bad part, so one successful call

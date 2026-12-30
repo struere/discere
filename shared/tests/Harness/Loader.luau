@@ -121,7 +121,9 @@ local function nodeFor(loader: Loader, dir: string, name: string, parent: any): 
 	end
 	nodes[path] = node
 	if fs.isDir(path) then
-		for _, entry in fs.readDir(path) do
+		-- A spec running beside this one may delete its scratch folder in between.
+		local listed, entries = pcall(fs.readDir, path)
+		for _, entry in if listed then entries else {} do
 			local childName = string.gsub(entry, "%.luau$", "")
 			if childName ~= "init" and (entry ~= childName or fs.isDir(`{path}/{entry}`)) then
 				node[childName] = nodeFor(loader, path, childName, node)
