@@ -94,6 +94,43 @@ on the other, and leave one that loses on either.
 
 **Recorded** in [Celer](https://github.com/struere/celer/blob/main/docs/DESIGN.md).
 
+### Time key setup separately and profile both execution modes
+
+In Munire's interpreted ML-KEM exchange, about six sevenths of the time went to the
+Keccak permutation. Profile the shared hash before tuning polynomial loops. For ML-KEM-768,
+Munire and rbx-cryptography 6.1.0 tied interpreted (7.50 and 7.71 ms), while the reference
+led natively (154 against 206 µs). A native speedup need not carry over to clients.
+
+State whether the timed call rebuilds the key. In the reference alone, retaining an
+ML-DSA-65 verifier cut verification from 177 to 28 µs native and 9.46 to 1.05 ms
+interpreted. For signing, use identical randomness to compare the same retry count,
+then vary it separately to measure user-visible latency.
+
+**Recorded** in [Munire](https://github.com/struere/munire/blob/main/benchmarks/README.md),
+30 December 2026. Pinned Windows x64, standalone Luau 0.751 at `-O2`, medians of three
+process medians. The benchmark files are `mlkem-differential.luau` and `mldsa-differential.luau`.
+
+### Measure cold imports even when warm throughput holds
+
+Across 24 existing SHA-2, SHA-3, SHAKE and HMAC cases, adding hash variants to shared
+kernels left the geometric mean speed ratio at 1.000 native and 0.997 interpreted.
+Across the whole update, including ML-KEM, ML-DSA and BLAKE2b, the full import grew
+from 261 to 337 ms native and 86 to 110 ms interpreted. Retained heap rose from
+1,696 to 2,097 KiB. Lite still loaded the same 11 modules and tied on load time,
+but its shared modules cost another 9 KiB. Count retained bytes as well as dependencies.
+
+Generated, unrolled kernels are where this bites. A first version of Munire's faster SHA-3
+made it 1.05 to 1.09 times as fast native and cost 26% more import time and 611 KiB more
+heap. Trimmed to the changes that carried the speed, it kept the gain for 0.2% to 0.5% more
+load time and 27 KiB. Seven specialized BLAKE3 compression functions closed a 5% gap at
+64 KiB for 274 KiB and 9% more import, and were left out. Set a budget for load time and
+retained heap before the work starts, and measure both for each change.
+
+**Recorded** in [Munire](https://github.com/struere/munire/blob/main/benchmarks/README.md),
+30 December 2026. Pinned Windows x64, nine fresh launches per mode and import against
+`087810e` using `benchmarks/startup.py`. The SHA-3 and BLAKE3 figures are from
+[Pass 16](https://github.com/struere/munire/blob/main/benchmarks/PASS16.md), 1 January 2027.
+
 ### Lune's scheduler is not Roblox's
 
 Lune replaces `coroutine.resume`. Resuming an idle coroutine takes about 0.33 µs in Lune 0.11.2 and
@@ -101,6 +138,37 @@ Lune replaces `coroutine.resume`. Resuming an idle coroutine takes about 0.33 µ
 many threads looks slower in Lune than it is.
 
 **Recorded** in [Celer](https://github.com/struere/celer/blob/main/docs/DESIGN.md).
+
+## Performance: one library, two engines
+
+### Give a hot loop a second kernel for the interpreter
+
+The shapes that make native code fast are often slow interpreted, and the reverse. Where one
+loop dominates, keep two kernels: the native one in a module marked `--!native`, and the
+interpreter one in a module that is not, so that it takes none of Roblox's native code memory.
+Munire's interpreter kernels:
+
+- **Keccak** keeps its 50 state words in locals. One permutation took 23.1 µs against 38.0 µs
+  for the `buffer` kernel interpreted, but 1.9 µs against 0.71 µs native, where 50 live words
+  spill out of the registers. SHA-3 became about 1.5 times as fast interpreted.
+- **Base64** reads 16 or 48 bytes per multi-return `string.byte` call and writes four
+  characters per `writeu32`. Encoding became 1.31 to 1.50 times as fast and decoding 1.82 to
+  2.56 times.
+- **ChaCha20** [lets sums grow](#in-the-interpreter-let-sums-grow-and-wrap-once): 1.64 to 1.68
+  times as fast.
+- **Curve25519** keeps field elements in locals and in `vector`s, with [limbs below
+  2^24](#use-vector-lanes-for-small-integers-only-interpreted). With a shorter comb, Ed25519
+  signing became 1.62 times as fast and X25519 key generation 1.84 times.
+
+Choose between them by timing a public input on first use, three times and interleaved, and
+keep the native kernel on a tie. Roblox runs native code only on servers and Android clients,
+and code past the native memory limit runs interpreted without warning, so no fixed choice
+fits every device. Both kernels must give the same result for every input, so a wrong choice
+costs only speed, and the specs have to run with each kernel forced. The second kernel costs
+load time and heap, so [measure the import](#measure-cold-imports-even-when-warm-throughput-holds).
+
+**Recorded** in [Munire](https://github.com/struere/munire/blob/main/docs/DESIGN.md),
+Passes 15 and 16. Pinned Windows x64, standalone Luau 0.751 at `-O2`.
 
 ## Performance: objects and tables
 
@@ -285,6 +353,37 @@ It gains nothing in a short loop, where one round is one pass.
 
 **Timed**, and recorded in [Munire](https://github.com/struere/munire/blob/main/docs/DESIGN.md).
 
+### In the interpreter, let sums grow and wrap once
+
+Interpreted, a `bit32` or `buffer` call took 7 to 9 ns, and adding or multiplying two numbers
+about 1.8 ns. Native, a `bit32` call took about 0.26 ns. So the interpreter wants the opposite of
+[wrapping every addition](#in-native-code-wrap-every-addition-of-straight-line-integer-code). A
+double holds every integer below 2^53 exactly, so add without wrapping and let the operation that
+needs 32 bits take them: `bit32.bxor` and `buffer.writeu32` keep the low 32 bits of a
+larger integer. Prove the largest sum stays under 2^53. Munire's interpreted ChaCha20 bounds every
+sum by 42 × (2^32 − 1), checked by the script that generates it.
+
+Native code must not do this: the same kernel with plain additions was 4 times slower
+native, because the sums stay in floating point.
+
+**Recorded** in [Munire](https://github.com/struere/munire/blob/main/docs/DESIGN.md),
+30 December 2026 and [Pass 16](https://github.com/struere/munire/blob/main/benchmarks/PASS16.md).
+Pinned Windows x64, standalone Luau 0.751 at `-O2`.
+
+### Use `vector` lanes for small integers only interpreted
+
+Interpreted, adding or multiplying two `vector`s costs about as much as the same operation on two
+numbers, and does three float32 operations. float32 is exact for integers below 2^24, so three
+limbs of up to 22 bits can be handled at once. Munire's interpreted curve code scans its
+precomputed tables in constant time this way: each coordinate is four `vector`s of three 21- or
+22-bit limbs, multiplied by 0, 1 or −1 and summed. Keep every lane under 2^24 at every step, and
+prove it in the generator. Native, it does not pay: three-lane vectors
+made ML-KEM's transforms 1.35 times as fast interpreted and about 12 times slower native, and
+no faster than scalar code native in other kernels.
+
+**Recorded** in [Munire](https://github.com/struere/munire/blob/main/docs/DESIGN.md),
+30 December 2026 to 1 January 2027.
+
 ### Leave table indexes as plain numbers
 
 The same trick on an index makes it slower in both modes, because tables are indexed with
@@ -446,6 +545,37 @@ Luau reports a bad string pattern only when matching reaches the bad part, so on
 does not validate a pattern from a user.
 
 **Checked** by [facts.luau](../checks/facts.luau).
+
+### A script timeout can stop a call half way
+
+Roblox stops a script that runs too long by raising an error inside whatever it is running. A
+module that keeps scratch buffers between calls can then be left half-written. Munire 0.4.0
+padded SHA-2 on the assumption that the end of its block was still zero from the last call.
+After one stopped call, every later SHA-2 and Ed25519 result was wrong until the module reloaded.
+Its AEAD, HMAC and random generator had the same kind of bug.
+
+- Assume module scratch holds anything when a call starts, and write every byte before you read
+  it.
+- Order updates to shared state so that stopping after any step leaves it usable, for example
+  by counting an attempt before making it.
+- Test it. Load the module with a `buffer` library whose k-th call raises, for every k in a
+  sample, then fill the kept buffers with junk and check that later calls still give the right
+  results. Munire's
+  [Interrupt.luau](https://github.com/struere/munire/blob/main/tests/Harness/Interrupt.luau)
+  does this in Lune.
+
+**Recorded** in [Munire](https://github.com/struere/munire/blob/main/CHANGELOG.md), 0.5.0.
+
+### Allocate before writing a secret
+
+`buffer.create`, a table constructor and string building can each fail when memory runs out. If a
+secret is already in module scratch, it stays there. Make every allocation a call needs first,
+then stage the key, or keep it in a buffer that belongs to the call. Reviews found this in
+Munire's key generation, signing, AEAD opening, KMAC and keyed BLAKE3, and once where the
+allocation was hidden in the first call to a shared hash, which built a table. Test it the same way as a timeout, with only `buffer.create` raising.
+
+**Recorded** in [Munire](https://github.com/struere/munire/blob/main/CHANGELOG.md), 0.4.0 and
+0.5.0.
 
 ### Assume every callback changes your state
 
